@@ -95,6 +95,7 @@ VIDEO_MIME_MAP = {
     "avi": "video/x-msvideo",
 }
 EXT_FOR_MIME = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+VALID_BACKGROUNDS = {"auto", "transparent", "opaque"}
 MAX_INLINE_VIDEO_BYTES = 20 * 1024 * 1024
 
 def detect_mime(filepath):
@@ -158,14 +159,17 @@ RESOLUTION_ALIASES = {"512px": "512", "0.5K": "512", "1k": "1K", "2k": "2K", "4k
 DEFAULT_MODEL = "gemini-nano-banana-2.1"
 
 API_BASE = "https://generativelanguage.googleapis.com/v1/models"
-# 8K output (Nano Banana 3 only) needs the v1beta API and a client timeout of 300 s or more.
+# 8K output, imageConfig.background and imageConfig.task (all Nano Banana 3 only) exist
+# only on the v1beta API; v1 rejects them as unknown fields. 8K also needs a client
+# timeout of 300 s or more, and SVG layering runs several tool steps.
 API_BASE_BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 def api_call(model, body, api_key):
     """POST to Gemini generateContent endpoint. Returns parsed JSON response."""
-    eight_k = body.get("generationConfig", {}).get("imageConfig", {}).get("imageSize") == "8K"
-    url = f"{API_BASE_BETA if eight_k else API_BASE}/{model}:generateContent"
+    image_config = body.get("generationConfig", {}).get("imageConfig", {})
+    beta = image_config.get("imageSize") == "8K" or "background" in image_config or "task" in image_config
+    url = f"{API_BASE_BETA if beta else API_BASE}/{model}:generateContent"
     payload = json.dumps(body).encode("utf-8")
     req = Request(url, data=payload, method="POST", headers={
         "Content-Type": "application/json",
@@ -173,7 +177,7 @@ def api_call(model, body, api_key):
     })
 
     try:
-        with urlopen(req, timeout=600 if eight_k else 120) as resp:
+        with urlopen(req, timeout=600 if beta else 120) as resp:
             return json.loads(resp.read())
     except HTTPError as e:
         # Read error body
@@ -392,10 +396,12 @@ def _extract_text(parts):
     return "\n".join(p["text"] for p in parts if "text" in p and not p.get("thought"))
 
 
-def _find_image_data(parts):
+def _find_image_data(parts, mime_type=None):
     """Return the final image inline_data dict from response parts, or None.
 
-    Interim "thought images" (parts with thought=true) are skipped.
+    Interim "thought images" (parts with thought=true) are skipped. With
+    mime_type, only that type matches; without it, any raster image does
+    (an SVG is never the main image: SVG layering also returns a PNG preview).
     """
     for part in reversed(parts):
         if part.get("thought"):
@@ -403,7 +409,7 @@ def _find_image_data(parts):
         inline = part.get("inlineData") or part.get("inline_data")
         if inline:
             mime = inline.get("mimeType") or inline.get("mime_type") or ""
-            if mime.startswith("image/"):
+            if mime == mime_type if mime_type else (mime.startswith("image/") and mime != "image/svg+xml"):
                 return inline
     return None
 
@@ -434,6 +440,8 @@ def cmd_generate(args):
     input_images = args.input_image or []
     input_videos = args.input_video or []
     output_dir = args.output_dir
+    background = args.background
+    svg_layers = args.svg_layers
 
     # --- Validate ---
 
@@ -445,6 +453,11 @@ def cmd_generate(args):
     if resolution and resolution not in VALID_RESOLUTIONS:
         log_error(f"Invalid resolution: {resolution}")
         log_error(f"Valid: {' '.join(sorted(VALID_RESOLUTIONS))}")
+        sys.exit(11)
+
+    if background and background not in VALID_BACKGROUNDS:
+        log_error(f"Invalid background: {background}")
+        log_error(f"Valid: {' '.join(sorted(VALID_BACKGROUNDS))}")
         sys.exit(11)
 
     if temperature is not None and (temperature < 0.0 or temperature > 2.0):
@@ -490,6 +503,10 @@ def cmd_generate(args):
         image_config["aspectRatio"] = aspect_ratio
     if resolution:
         image_config["imageSize"] = resolution
+    if background:
+        image_config["background"] = background
+    if svg_layers:
+        image_config["task"] = "SVG_LAYERING"
     if image_config:
         gen_config["imageConfig"] = image_config
 
@@ -541,6 +558,16 @@ def cmd_generate(args):
     Path(image_path).write_bytes(base64.b64decode(image_data.get("data")))
     log_success(f"Image saved: {image_path}")
 
+    svg_path = None
+    if svg_layers:
+        svg_data = _find_image_data(model_parts, "image/svg+xml")
+        if svg_data:
+            svg_path = str(Path(image_path).with_suffix(".svg"))
+            Path(svg_path).write_bytes(base64.b64decode(svg_data.get("data")))
+            log_success(f"Layered SVG saved: {svg_path}")
+        else:
+            log_error("The model returned no SVG; only the flattened image was saved.")
+
     text_response = _extract_text(model_parts)
 
     if not args.no_open:
@@ -591,6 +618,7 @@ def cmd_generate(args):
     result = {
         "status": "success",
         "image_path": image_path,
+        "svg_path": svg_path,
         "text_response": text_response,
         "model": model,
         "session_file": session_file if session_file else None,
@@ -613,6 +641,10 @@ def build_parser():
                      help=f"Model ID (default: the session's model, else {DEFAULT_MODEL})")
     gen.add_argument("--aspect-ratio", dest="aspect_ratio", default="", help="Aspect ratio")
     gen.add_argument("--resolution", default="", help="Image size: 512, 1K, 2K, 4K, 8K")
+    gen.add_argument("--background", default="",
+                     help="Background: transparent (PNG with alpha), opaque or auto; Nano Banana 3 only")
+    gen.add_argument("--svg-layers", dest="svg_layers", action="store_true",
+                     help="Also save a layered SVG next to the flattened image; Nano Banana 3 only")
     gen.add_argument("--thinking-level", dest="thinking_level", default="none",
                      choices=["none", "minimal", "medium", "high"],
                      help="Thinking level (none = model default)")

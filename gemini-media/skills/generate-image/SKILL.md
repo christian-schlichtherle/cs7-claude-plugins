@@ -15,7 +15,7 @@ version: 0.2.0
 
 # Generate Image
 
-Wrap the Gemini image generation REST API to produce, edit, and iteratively refine images via a Python script (stdlib only, no pip dependencies). Support text-to-image generation, image editing with reference images, video-to-image, multi-turn conversational editing, Google Search grounding, and thinking-level selection. All output is saved to `./generated-images/` and auto-opened on macOS. Images come back as JPEG from the Gemini 3 models (PNG from the legacy 2.5 model); the format cannot be requested.
+Wrap the Gemini image generation REST API to produce, edit, and iteratively refine images via a Python script (stdlib only, no pip dependencies). Support text-to-image generation, image editing with reference images, video-to-image, multi-turn conversational editing, Google Search grounding, thinking-level selection, transparent backgrounds and layered SVG output. All output is saved to `./generated-images/` and auto-opened on macOS. Images come back as JPEG from the Gemini 3 models (PNG from the legacy 2.5 model, and from NB 3 with a transparent background); the format cannot be requested otherwise.
 
 ## Prerequisites
 
@@ -62,11 +62,11 @@ Assess prompt complexity using the rubric in `references/advanced-features.md`. 
 - 4+ signals → `--thinking-level high`
 - User asks for speed over quality → `--thinking-level minimal`
 
-**Note:** `medium` exists only on NB 2.1. For Flash 2.5, always use `--thinking-level none`. Thinking and `--resolution` combine freely; set both when the user wants both.
+**Note:** `medium` exists only on NB 3 and NB 2.1. For Flash 2.5, always use `--thinking-level none`. Thinking and `--resolution` combine freely; set both when the user wants both.
 
 ### 4. Decide on Grounding
 
-Enable `--grounding` when the prompt references real-world information: current events, real people, specific brands, named locations, or factual content. Otherwise omit. Grounding is not available on NB 2 Lite or Flash 2.5; Image Search (part of `--grounding`) works only on NB 2.1 and NB 2.
+Enable `--grounding` when the prompt references real-world information: current events, real people, specific brands, named locations, or factual content. Otherwise omit. Grounding is not available on NB 2 Lite or Flash 2.5; Image Search (part of `--grounding`) works only on NB 3, NB 2.1 and NB 2.
 
 ### 5. Invoke the Script
 
@@ -79,10 +79,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/generate-image/scripts/generate_image.py" 
 
 Add `--model` only when the user picked a non-default model. Add `--aspect-ratio "RATIO"` and/or `--resolution "RES"` only if the user explicitly requested them. Add `--grounding` if grounding was decided.
 
+**Transparent background and SVG layers (NB 3 only).** When the user wants a cut-out, sticker, logo or icon "with a transparent background", "no background" or "as a PNG with alpha", add `--background transparent`; the result is a PNG with an alpha channel. When the user wants an SVG, layers, a layered file or an image to edit layer by layer in a design tool, add `--svg-layers`; the script saves a layered `.svg` next to a flattened PNG preview. Both need `--model gemini-nano-banana-3`: add it even though the user did not name a model, and say that NB 3 is used because only it has this feature (paid tier only). Other models reject both flags with HTTP 400. The SVG's layers are named groups of embedded raster images, not vector paths, so it is large (about 10 MB at 1K) and will not scale like a hand-drawn vector; say so if the user expects true vectors.
+
 ### 6. Report the Result
 
 The script outputs JSON to stdout. Parse it and report:
-- The saved image path
+- The saved image path, and `svg_path` when `--svg-layers` was used
 - The model's text response (if any)
 - Note that the image has been opened for preview
 - Ask if the user wants to edit further or generate something new
@@ -208,9 +210,11 @@ Core API caller. Flags:
 - `--prompt` (required) — generation or editing prompt
 - `--model` — model ID (default: the session's model, else `gemini-nano-banana-2.1`)
 - `--aspect-ratio` — aspect ratio (optional; session or API default when omitted)
-- `--resolution` — image size: `512`, `1K`, `2K`, `4K` (optional; session or API default when omitted; `512px` is accepted as `512`)
+- `--resolution` — image size: `512`, `1K`, `2K`, `4K`, `8K` (optional; session or API default when omitted; `512px` is accepted as `512`)
 - `--thinking-level` — `none` (model default), `minimal`, `medium`, `high` (default: `none`)
 - `--grounding` — enable Google Search + Image Search grounding
+- `--background` — `transparent` (PNG with alpha), `opaque` or `auto`; NB 3 only
+- `--svg-layers` — also save a layered SVG next to the flattened image (JSON field `svg_path`); NB 3 only
 - `--seed N` — seed for deterministic generation
 - `--temperature F` — creativity control (0.0-2.0)
 - `--input-image PATH` — input image file (repeatable, max 14)

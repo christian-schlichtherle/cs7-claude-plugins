@@ -12,7 +12,7 @@ POST https://generativelanguage.googleapis.com/v1/models/{model}:generateContent
 - `Content-Type: application/json`
 - `x-goog-api-key: $GEMINI_API_KEY`
 
-The GA image models are served on `v1`; `v1beta` still answers as well. `8K` output requires `v1beta` and a client timeout of at least 300 s; the script switches to `v1beta` and 600 s for 8K requests only.
+The GA image models are served on `v1`; `v1beta` still answers as well. `8K` output requires `v1beta` and a client timeout of at least 300 s, and `imageConfig.background` and `imageConfig.task` exist only on `v1beta` (`v1` rejects them as unknown fields). The script switches to `v1beta` and a 600 s timeout only for requests that use one of these.
 
 ## Supported Models
 
@@ -102,7 +102,14 @@ For multi-turn, include the full conversation history with alternating user/mode
 
 #### `imageConfig`
 
-Only `aspectRatio` and `imageSize` exist. The former `personGeneration` and `imageOutputOptions` (output MIME type, JPEG quality) fields are rejected with HTTP 400 ("Cannot find field").
+`aspectRatio` and `imageSize` work on every model. NB 3 adds two more, on `v1beta` only (checked 2026-12-11):
+
+| Field | Values | Effect |
+|---|---|---|
+| `background` | `auto`, `transparent`, `opaque` | `transparent` returns `image/png` with an alpha channel. Other models: 400 "Transparent image generation is not supported by this model." |
+| `task` | `SVG_LAYERING`, `UPSCALE` | `SVG_LAYERING` returns an `image/svg+xml` part (named `<g>` layers of embedded PNGs, about 10 MB at 1K) followed by a flattened `image/png` preview, after `toolCall`/`toolResponse` parts of type `MEDIA_PROCESSING`. Other models: 400 "image_config.task SVG_LAYERING is not supported". `UPSCALE` is not used by the script. |
+
+The former `personGeneration` and `imageOutputOptions` (output MIME type, JPEG quality) fields are rejected with HTTP 400 ("Cannot find field").
 
 **Aspect Ratios:**
 
@@ -218,7 +225,8 @@ Successful response (HTTP 200):
 | Part Type | Field | Description |
 |---|---|---|
 | Text | `text` | Model's text commentary or description |
-| Image | `inlineData` / `inline_data` | Base64-encoded generated image |
+| Image | `inlineData` / `inline_data` | Base64-encoded generated image; with `SVG_LAYERING`, one `image/svg+xml` part and one PNG preview |
+| Tool step | `toolCall` / `toolResponse` (`toolType: MEDIA_PROCESSING`) | Internal steps of `SVG_LAYERING`. The script does not store them in the session; follow-up edits still work without them. |
 | Thought | `"thought": true` on a text or image part | Reasoning text and interim images (only with `includeThoughts: true`). Never the final image. |
 | Thought Signature | `thoughtSignature` / `thought_signature` on a part | Encrypted reasoning token — send back on the same part in multi-turn history |
 

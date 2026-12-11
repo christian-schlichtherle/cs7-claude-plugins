@@ -153,7 +153,7 @@ Enabled via the combined tool config:
 
 ## Output Format
 
-The API decides the output format; it can no longer be requested. The Gemini 3 models return JPEG, `gemini-2.5-flash-image` returns PNG. The script names the file after the returned MIME type (`.jpg` or `.png`). The former `personGeneration` and `imageOutputOptions` request fields now fail with HTTP 400, so the `--person-generation`, `--output-mime-type` and `--compression-quality` flags were removed. If the user needs a PNG, convert afterwards (`sips -s format png in.jpg --out out.png` on macOS).
+The API decides the output format; it can no longer be requested, except that `--background transparent` on NB 3 returns a PNG with alpha. The Gemini 3 models return JPEG, `gemini-2.5-flash-image` returns PNG. The script names the file after the returned MIME type (`.jpg` or `.png`). The former `personGeneration` and `imageOutputOptions` request fields now fail with HTTP 400, so the `--person-generation`, `--output-mime-type` and `--compression-quality` flags were removed. If the user needs a PNG, convert afterwards (`sips -s format png in.jpg --out out.png` on macOS).
 
 ## Video-to-Image
 
@@ -222,7 +222,8 @@ Each turn builds on the previous, maintaining visual consistency.
 - Thinking `minimal` / `medium` (default) / `high`
 - Web and Image Search grounding; video input; up to 14 reference images
 - About $0.034 per image at 1K, $0.050 at 2K, $0.113 at 4K, $0.340 at 8K (2026-12)
-- Also offers transparent backgrounds, layered SVG output, upscaling, mask editing and layer/depth maps; the script does not expose these yet
+- Transparent backgrounds (`--background transparent`, returns PNG with alpha) and layered SVG (`--svg-layers`), both NB 3 only and both sent to `v1beta`
+- Also offers upscaling, mask editing and layer/depth maps; the script does not expose these yet
 
 ### gemini-nano-banana-2.1 (default, Nano Banana 2.1)
 - GA since 2026-10-06; stays the default here because, unlike NB 3, it has a free tier. No shutdown date announced
