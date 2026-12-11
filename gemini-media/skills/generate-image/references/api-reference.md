@@ -1,6 +1,6 @@
 # Gemini Image Generation — REST API Reference
 
-Checked against the live API on 2026-11-06.
+Checked against the live API on 2026-11-06; Nano Banana 3 added from Google's docs on 2026-12-11.
 
 ## Endpoint
 
@@ -12,32 +12,33 @@ POST https://generativelanguage.googleapis.com/v1/models/{model}:generateContent
 - `Content-Type: application/json`
 - `x-goog-api-key: $GEMINI_API_KEY`
 
-The GA image models are served on `v1`; `v1beta` still answers as well.
+The GA image models are served on `v1`; `v1beta` still answers as well. `8K` output requires `v1beta` and a client timeout of at least 300 s; the script switches to `v1beta` and 600 s for 8K requests only.
 
 ## Supported Models
 
 | Model ID | Name | Status | Notes |
 |---|---|---|---|
 | `gemini-nano-banana-2.1` | Nano Banana 2.1 | GA (Oct 2026) | **Default.** Best quality per cost, text rendering, multi-turn consistency. 1K/2K/4K. |
+| `gemini-nano-banana-3` | Nano Banana 3 | GA (2026-12-08) | Newest and highest quality. 1K/2K/4K/8K. **Paid tier only** (no free tier). |
 | `gemini-3.1-flash-lite-image` | Nano Banana 2 Lite | GA | Fastest and cheapest. 1K only. No grounding. Weak at multi-reference and multi-turn. |
 | `gemini-3-pro-image` | Nano Banana Pro | GA | Premium reasoning model for complex scenes, brand assets, dense text. |
-| `gemini-3.1-flash-image` | Nano Banana 2 | Deprecated (Oct 2026, no shutdown date) | The only model with `512` output. Migrate to 2.1. |
-| `gemini-2.5-flash-image` | Nano Banana | Legacy (existing users only) | No thinking, no extreme ratios. |
+| `gemini-3.1-flash-image` | Nano Banana 2 | Deprecated (Oct 2026, no shutdown date) | The only model with `512` output. Migrate to 2.1 or 3. |
+| `gemini-2.5-flash-image` | Nano Banana | Legacy (existing users only), shutdown 2027-03-15 at the earliest | No thinking, no extreme ratios. Replacement: NB 2 Lite. |
 
 Shut down: `gemini-3.1-flash-image-preview` and `gemini-3-pro-image-preview` (2026-06-25), all Imagen 4 models (2026-08-17).
 
 ### Model Comparison
 
-| Feature | NB 2.1 | NB 2 Lite | Pro | NB 2 | NB (2.5) |
-|---|---|---|---|---|---|
-| Image sizes | 1K, 2K, 4K | 1K | 1K, 2K, 4K | 512, 1K, 2K, 4K | 1K |
-| Extreme ratios (1:4, 4:1, 1:8, 8:1) | Yes | Yes | No | Yes | No |
-| Thinking levels | `minimal`, `medium` (default), `high` | `minimal` (default), `high` | `minimal`, `high` | `minimal` (default), `high` | none |
-| Web Search grounding | Yes | No | Yes | Yes | No |
-| Image Search grounding | Yes | No | No | Yes | No |
-| Video input (video-to-image) | Yes | Yes | No | Yes | No |
-| Reference images | up to 14 (4 characters, 10 objects) | few | up to 14 (5 high-fidelity) | up to 14 (4 characters, 10 objects) | ~3 |
-| Input token limit | 131,072 | — | 65,536 | 131,072 | 65,536 |
+| Feature | NB 3 | NB 2.1 | NB 2 Lite | Pro | NB 2 | NB (2.5) |
+|---|---|---|---|---|---|---|
+| Image sizes | 1K, 2K, 4K, 8K | 1K, 2K, 4K | 1K | 1K, 2K, 4K | 512, 1K, 2K, 4K | 1K |
+| Extreme ratios (1:4, 4:1, 1:8, 8:1) | Yes | Yes | Yes | No | Yes | No |
+| Thinking levels | `minimal`, `medium` (default), `high` | `minimal`, `medium` (default), `high` | `minimal` (default), `high` | `minimal`, `high` | `minimal` (default), `high` | none |
+| Web Search grounding | Yes | Yes | No | Yes | Yes | No |
+| Image Search grounding | Yes | Yes | No | No | Yes | No |
+| Video input (video-to-image) | Yes | Yes | Yes | No | Yes | No |
+| Reference images | up to 14 | up to 14 (4 characters, 10 objects) | few | up to 14 (5 high-fidelity) | up to 14 (4 characters, 10 objects) | ~3 |
+| Input token limit | 131,072 | 131,072 | — | 65,536 | 131,072 | 65,536 |
 
 ## Request Body Schema
 
@@ -137,8 +138,9 @@ Without an `aspectRatio`, the output matches the input image's ratio, or the mod
 |---|---|---|
 | `512` | 0.5K, fastest | NB 2 (`gemini-3.1-flash-image`) only |
 | `1K` | Standard (default) | All models |
-| `2K` | High resolution | NB 2.1, Pro, NB 2 |
-| `4K` | Ultra-high resolution, slowest | NB 2.1, Pro, NB 2 |
+| `2K` | High resolution | NB 3, NB 2.1, Pro, NB 2 |
+| `4K` | Ultra-high resolution | NB 3, NB 2.1, Pro, NB 2 |
+| `8K` | About 65 MP (8192×8192 at 1:1, 9344×7008 at 4:3), slowest; `v1beta` only | NB 3 only |
 
 Unsupported combinations fail with HTTP 400, e.g. "Image size 4K is not supported for this model".
 

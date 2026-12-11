@@ -46,7 +46,7 @@ See `references/advanced-features.md` for the full prompt guide.
 Use API defaults unless the user explicitly requests specific settings. Only pass flags when the user asks for them.
 
 If the user asks about available options:
-- **Model:** `gemini-omni-1.2-flash` (default and only current model; `gemini-omni-1.1-flash` routes to it from 2026-12-03)
+- **Model:** `gemini-omni-1.2-flash` (default and only current model; `gemini-omni-1.1-flash` routes to it since 2026-12-10)
 - **Aspect ratios:** 16:9 (default), 9:16
 - **Resolutions:** 360p, 720p (default), 1080p, 4k (1080p and 4k are upscaled and take longer)
 - **Duration:** any whole second from 3 to 15 (default 10); 3-10 for interpolation and per-turn extension

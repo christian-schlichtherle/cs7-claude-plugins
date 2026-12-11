@@ -44,7 +44,7 @@ Generate and edit images and videos directly from Claude Code using Google's Gem
 
 | Skill | Trigger | Models |
 |---|---|---|
-| `generate-image` | "generate an image", "edit this image", "refine the image" | Nano Banana 2.1 (default), Nano Banana 2 Lite, Nano Banana Pro, Nano Banana 2, Nano Banana |
+| `generate-image` | "generate an image", "edit this image", "refine the image" | Nano Banana 2.1 (default), Nano Banana 3, Nano Banana 2 Lite, Nano Banana Pro, Nano Banana 2, Nano Banana |
 | `generate-video` | "generate a video", "animate this image", "edit the video", "extend the video" | Gemini Omni 1.2 Flash |
 
 #### Image Generation

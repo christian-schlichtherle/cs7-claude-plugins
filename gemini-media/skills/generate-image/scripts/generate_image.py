@@ -153,16 +153,19 @@ VALID_RATIOS = {
     "1:1", "1:4", "1:8", "2:3", "3:2", "3:4",
     "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9",
 }
-VALID_RESOLUTIONS = {"512", "1K", "2K", "4K"}
-RESOLUTION_ALIASES = {"512px": "512", "0.5K": "512", "1k": "1K", "2k": "2K", "4k": "4K"}
+VALID_RESOLUTIONS = {"512", "1K", "2K", "4K", "8K"}
+RESOLUTION_ALIASES = {"512px": "512", "0.5K": "512", "1k": "1K", "2k": "2K", "4k": "4K", "8k": "8K"}
 DEFAULT_MODEL = "gemini-nano-banana-2.1"
 
 API_BASE = "https://generativelanguage.googleapis.com/v1/models"
+# 8K output (Nano Banana 3 only) needs the v1beta API and a client timeout of 300 s or more.
+API_BASE_BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 def api_call(model, body, api_key):
     """POST to Gemini generateContent endpoint. Returns parsed JSON response."""
-    url = f"{API_BASE}/{model}:generateContent"
+    eight_k = body.get("generationConfig", {}).get("imageConfig", {}).get("imageSize") == "8K"
+    url = f"{API_BASE_BETA if eight_k else API_BASE}/{model}:generateContent"
     payload = json.dumps(body).encode("utf-8")
     req = Request(url, data=payload, method="POST", headers={
         "Content-Type": "application/json",
@@ -170,7 +173,7 @@ def api_call(model, body, api_key):
     })
 
     try:
-        with urlopen(req, timeout=120) as resp:
+        with urlopen(req, timeout=600 if eight_k else 120) as resp:
             return json.loads(resp.read())
     except HTTPError as e:
         # Read error body
@@ -609,7 +612,7 @@ def build_parser():
     gen.add_argument("--model", default="",
                      help=f"Model ID (default: the session's model, else {DEFAULT_MODEL})")
     gen.add_argument("--aspect-ratio", dest="aspect_ratio", default="", help="Aspect ratio")
-    gen.add_argument("--resolution", default="", help="Image size: 512, 1K, 2K, 4K")
+    gen.add_argument("--resolution", default="", help="Image size: 512, 1K, 2K, 4K, 8K")
     gen.add_argument("--thinking-level", dest="thinking_level", default="none",
                      choices=["none", "minimal", "medium", "high"],
                      help="Thinking level (none = model default)")
@@ -633,7 +636,7 @@ def build_parser():
     sc = sess_sub.add_parser("create", help="Create a new session")
     sc.add_argument("--model", required=True, help="Model ID")
     sc.add_argument("--aspect-ratio", dest="aspect_ratio", default="", help="Aspect ratio")
-    sc.add_argument("--resolution", default="", help="Resolution: 512, 1K, 2K, 4K")
+    sc.add_argument("--resolution", default="", help="Resolution: 512, 1K, 2K, 4K, 8K")
 
     # session append
     sa = sess_sub.add_parser("append", help="Append a turn to the session")

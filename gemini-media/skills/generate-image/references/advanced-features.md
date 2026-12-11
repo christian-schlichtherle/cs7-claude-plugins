@@ -8,6 +8,7 @@ The Gemini 3 image models always think before they draw; the thinking level only
 
 | Model | Levels | Default (when `thinkingConfig` is omitted) |
 |---|---|---|
+| `gemini-nano-banana-3` | `minimal`, `medium`, `high` | `medium` |
 | `gemini-nano-banana-2.1` | `minimal`, `medium`, `high` | `medium` |
 | `gemini-3.1-flash-lite-image` | `minimal`, `high` | `minimal` |
 | `gemini-3-pro-image` | `minimal`, `high` | model-chosen |
@@ -213,8 +214,18 @@ Each turn builds on the previous, maintaining visual consistency.
 
 ## Model-Specific Behaviors
 
+### gemini-nano-banana-3 (Nano Banana 3)
+- GA since 2026-12-08; Google's newest image model and its recommendation for new projects
+- Paid tier only: no free tier for input, output or grounding
+- 1K (default), 2K, 4K, 8K; no `512`. The script sends 8K requests to the `v1beta` API with a 600 s timeout, as Google requires `v1beta` and at least 300 s for 8K
+- All 14 aspect ratios
+- Thinking `minimal` / `medium` (default) / `high`
+- Web and Image Search grounding; video input; up to 14 reference images
+- About $0.034 per image at 1K, $0.050 at 2K, $0.113 at 4K, $0.340 at 8K (2026-12)
+- Also offers transparent backgrounds, layered SVG output, upscaling, mask editing and layer/depth maps; the script does not expose these yet
+
 ### gemini-nano-banana-2.1 (default, Nano Banana 2.1)
-- GA since 2026-10-06; Google's recommended model for new work
+- GA since 2026-10-06; stays the default here because, unlike NB 3, it has a free tier. No shutdown date announced
 - Better visual quality, prompt adherence, text rendering and multi-turn character consistency than NB 2
 - 1K (default), 2K, 4K; no `512`
 - All 14 aspect ratios, with the tiling artifacts of NB 2 on panoramic ratios at 2K/4K fixed
@@ -236,12 +247,12 @@ Each turn builds on the previous, maintaining visual consistency.
 - Up to 14 reference images, 5 at high fidelity; input token limit 65,536
 
 ### gemini-3.1-flash-image (Nano Banana 2, deprecated)
-- Deprecated 2026-10-06 in favor of NB 2.1; no shutdown date yet
+- Deprecated 2026-10-06; no shutdown date yet. Google names NB 2.1 in the changelog and NB 3 on its deprecations page as the replacement
 - The only model with `512` output
 - Thinking `minimal` (default) / `high`
 
 ### gemini-2.5-flash-image (Nano Banana, legacy)
-- API access limited to existing users; Google recommends NB 2 Lite instead
+- API access limited to existing users; shutdown 2027-03-15 at the earliest; Google recommends NB 2 Lite instead
 - No `thinkingConfig` — always pass `--thinking-level none`
 - 1K only; no panoramic ratios; returns PNG
 

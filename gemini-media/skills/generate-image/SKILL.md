@@ -38,26 +38,27 @@ Restate the user's request as a clear generation prompt. If the request is vague
 Use API defaults unless the user explicitly requests specific settings. Only pass `--aspect-ratio` and `--resolution` flags when the user asks for them. When omitted, the API applies its own per-model defaults (typically 1:1 aspect ratio and 1K resolution).
 
 If the user asks about available options:
-- **Models:** Nano Banana 2.1 (default), Nano Banana 2 Lite, Nano Banana Pro, Nano Banana 2 (deprecated), Nano Banana (legacy 2.5)
-- **Aspect ratios:** 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 on all models; panoramic 1:4, 4:1, 1:8, 8:1 on NB 2.1, NB 2 Lite and NB 2
-- **Resolutions:** 1K (default) on all; 2K and 4K on NB 2.1, Pro and NB 2; 512 on NB 2 only
-- **Thinking:** `minimal`, `medium` (NB 2.1 only), `high`; `none` keeps the model's default
+- **Models:** Nano Banana 2.1 (default), Nano Banana 3 (newest, paid tier only), Nano Banana 2 Lite, Nano Banana Pro, Nano Banana 2 (deprecated), Nano Banana (legacy 2.5, shuts down 2027-03-15 at the earliest)
+- **Aspect ratios:** 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9 on all models; panoramic 1:4, 4:1, 1:8, 8:1 on NB 3, NB 2.1, NB 2 Lite and NB 2
+- **Resolutions:** 1K (default) on all; 2K and 4K on NB 3, NB 2.1, Pro and NB 2; 8K on NB 3 only; 512 on NB 2 only
+- **Thinking:** `minimal`, `medium` (NB 3 and NB 2.1 only), `high`; `none` keeps the model's default
 - **Determinism:** Use `--seed` and/or low `--temperature` for reproducible results
 
 Map model choices:
 - Nano Banana 2.1 / "default" → `gemini-nano-banana-2.1`
+- Nano Banana 3 / "NB 3" / "newest" / "8K" → `gemini-nano-banana-3` (paid tier only; fails on a free-tier key)
 - Nano Banana 2 Lite / "fast" / "cheap" → `gemini-3.1-flash-lite-image`
 - Nano Banana Pro / "Pro" → `gemini-3-pro-image`
 - Nano Banana 2 / "Flash 3.1" → `gemini-3.1-flash-image` (deprecated; needed only for 512 output)
 - Nano Banana / "Flash 2.5" → `gemini-2.5-flash-image` (legacy, existing API users only)
 
-If the user asks for a setting the chosen model lacks (e.g. 4K on Lite, a panoramic ratio on Pro, 512 on anything but NB 2), say so and offer the nearest model that has it instead of sending a request that will fail.
+If the user asks for a setting the chosen model lacks (e.g. 4K on Lite, a panoramic ratio on Pro, 8K on anything but NB 3, 512 on anything but NB 2), say so and offer the nearest model that has it instead of sending a request that will fail.
 
 ### 3. Evaluate Thinking Level
 
 Assess prompt complexity using the rubric in `references/advanced-features.md`. Count signal categories (multiple subjects, spatial words, text rendering, photo-realism, named styles, technical rendering, complex composition). Map the score:
 
-- 0-3 signals → `--thinking-level none` (the model's own default: `medium` on NB 2.1, `minimal` on the others)
+- 0-3 signals → `--thinking-level none` (the model's own default: `medium` on NB 3 and NB 2.1, `minimal` on the others)
 - 4+ signals → `--thinking-level high`
 - User asks for speed over quality → `--thinking-level minimal`
 
@@ -175,13 +176,14 @@ New input images can be added with `--input-image` on any turn.
 
 | Model | Status | Best For | Limitations |
 |---|---|---|---|
-| `gemini-nano-banana-2.1` (default) | GA | Almost everything: quality, text, multi-turn, panoramas, video-to-image | No 512 |
+| `gemini-nano-banana-2.1` (default) | GA | Almost everything: quality, text, multi-turn, panoramas, video-to-image | No 512, no 8K |
+| `gemini-nano-banana-3` | GA (2026-12-08) | Highest quality, 8K output | Paid tier only, costs more; no 512 |
 | `gemini-3.1-flash-lite-image` | GA | Drafts, bulk, fastest and cheapest | 1K only, no grounding, weak multi-reference |
 | `gemini-3-pro-image` | GA | Complex scenes, brand work, dense exact text | No panoramic ratios, no Image Search, no video input |
-| `gemini-3.1-flash-image` | Deprecated | 512 output | Superseded by NB 2.1 |
-| `gemini-2.5-flash-image` | Legacy | Existing integrations only | 1K only, no thinking, no panoramic ratios |
+| `gemini-3.1-flash-image` | Deprecated | 512 output | Superseded by NB 2.1 and NB 3 |
+| `gemini-2.5-flash-image` | Legacy, shutdown 2027-03-15 at the earliest | Existing integrations only | 1K only, no thinking, no panoramic ratios |
 
-Always use NB 2.1 by default. Only switch models when the user explicitly requests a specific model (e.g. "use Pro", "use Lite") or a setting only another model has (512 output). Do not infer model choice from prompt complexity or quality keywords. Note: switching models mid-session requires a session reset.
+Always use NB 2.1 by default. Only switch models when the user explicitly requests a specific model (e.g. "use Pro", "use Lite") or a setting only another model has (8K needs NB 3, 512 needs NB 2). Do not make NB 3 the default: it has no free tier, so it fails on free-tier keys. Do not infer model choice from prompt complexity or quality keywords. Note: switching models mid-session requires a session reset.
 
 ## Error Handling
 

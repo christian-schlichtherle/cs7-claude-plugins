@@ -7,7 +7,7 @@ Checked against the live API on 2026-11-06.
 | Model ID | Status | Notes |
 |---|---|---|
 | `gemini-omni-1.2-flash` | GA (2026-11-05) | **Default.** 3-15 s, native audio, up to 6 reference images, extension to 30 s. |
-| `gemini-omni-1.1-flash` | GA, superseded | 3-10 s. Requests route to 1.2 from 2026-12-03. |
+| `gemini-omni-1.1-flash` | Deprecated | 3-10 s. Requests route to 1.2 since 2026-12-10. |
 | `gemini-omni-flash-preview` | Shut down | — |
 
 Shut down: every Veo model in the Gemini API — `veo-2.0-generate-001`, `veo-3.0-generate-001`, `veo-3.0-fast-generate-001` (2026-06-30) and `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview`, `veo-3.1-lite-generate-preview` (2026-10-22). GA Veo 3.1 remains only on Google's Gemini Enterprise Agent Platform (Vertex), which this plugin does not use.
