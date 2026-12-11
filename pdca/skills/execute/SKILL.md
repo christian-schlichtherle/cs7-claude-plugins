@@ -1,5 +1,5 @@
 ---
-description: Launch or resume the execution phase of a pdca plan file as a fresh background `claude` session that runs the plan's own Handoff command under `/goal` with Remote Control, then keep a checklist of its progress in this session. Use this skill whenever the user wants to start, launch, run, kick off, resume or relaunch a plan file, says "execute the plan", asks how to launch a plan without pasting the handoff command, has fixed what a blocked report named and wants the run to continue, accepts the launch offer at the end of the planning phase, or types /pdca:execute. Never execute a plan inside the current session — this skill starts a new process, and says why.
+description: Launch or resume the execution phase of a pdca plan file as a fresh `claude` session that runs the plan's own Handoff command under `/goal` — an Air session when running inside JetBrains Air, otherwise a background process with Remote Control whose progress this session keeps as a checklist. Use this skill whenever the user wants to start, launch, run, kick off, resume or relaunch a plan file, says "execute the plan", asks how to launch a plan without pasting the handoff command, has fixed what a blocked report named and wants the run to continue, accepts the launch offer at the end of the planning phase, or types /pdca:execute. Never execute a plan inside the current session — this skill starts a new process, and says why.
 name: execute
 user-invocable: false
 ---
@@ -7,9 +7,11 @@ user-invocable: false
 # PDCA: launching the execution phase
 
 `/pdca:plan` ends by writing a launch command into the plan's Handoff section. This
-skill runs that command for the user, as a **new background process**, reports how
-to reach it, and then keeps a checklist of the run that follows the plan's own
-checkboxes. It never works the plan, and the restraint is the design.
+skill runs that command for the user, as a **new process**, and reports how to reach
+it. Inside JetBrains Air that process is an Air session, which the user opens and
+watches like any other; everywhere else it is a background process, and this session
+keeps a checklist of the run that follows the plan's own checkboxes. It never works
+the plan, and the restraint is the design.
 
 ## Why a new process, always
 
@@ -30,6 +32,14 @@ Two facts, both verified against Claude Code 2.1.260 on 2026-09-04:
 process detached, returns at once with a short id, and the positional `/goal …` prompt
 runs as that process's first turn — sentinel written, evaluator judging, Remote Control
 connected. The process outlives this session and its terminal.
+
+Inside JetBrains Air, `air-ide session start` is the better launcher (step 5): it
+starts a `claude` process too, and Air passes the first prompt as that process's
+positional prompt, so `/goal …` sets a real goal there as well — verified 2026-12-11
+at Claude Code 2.1.339 in IntelliJ IDEA 2026.3. A `claude --bg` process is owned by
+Claude Code's background supervisor, so Air's Agent Sessions view refuses to switch
+to it, and the checklist this session would keep sits in the way of the user's
+navigation. An Air session has neither problem.
 
 ## 1. Find the plan
 
@@ -71,6 +81,19 @@ with the `claude attach <id>` and `claude logs <id>` lines, and stop: two sessio
 working one plan from the same tree is the one thing a resume cannot recover from. An
 entry that is `done` is a finished or stopped run still lingering in the background —
 say so, and go on.
+
+`claude agents` does not list an Air session, nor a run someone started by hand in a
+terminal. Find those by their command line, which carries the plan's goal:
+
+```bash
+ps -axo pid=,args= | awk -v s="Execute the plan at $plan_arg" '$2 ~ /(^|\/)claude$/ && index($0, s) {print $1}'
+```
+
+`$plan_arg` is the plan path as the Handoff names it. A process found while `status`
+is `handed-off` or `executing` is a live run: report its pid — inside Air, say it is
+the Air session titled `/goal Execute the plan at …` — and stop, as above. While
+`status` is `blocked`, the run has already ended itself and the process is an idle
+session that was left open: say so, suggest closing it, and go on.
 
 ## 4. Take the launch command from the plan
 
@@ -114,6 +137,58 @@ fixed — is an incomplete Handoff: print what is there, do not launch, and say 
 
 ## 5. Launch
 
+### Pick the route
+
+Take the **Air route** when all of these hold, and the **background route** otherwise:
+
+- `air-ide whoami` exits 0. It does so only inside a JetBrains Air agent session.
+  Outside one — VS Code, a plain terminal, the desktop app — the command is missing
+  or refuses, and nothing below changes.
+- Its `agent:` line is `claude`, and its `project:` line is the repository root this
+  skill runs from. `air-ide session start` starts the new session in that project,
+  and it has no way to start one elsewhere, so a `cd <dir> && claude …` Handoff takes
+  the background route.
+- The Handoff's `--permission-mode` is the mode a new session starts in without that
+  flag, because `air-ide session start` has no flag for it. That mode is the first
+  `defaultMode` set in `.claude/settings.local.json`, `.claude/settings.json` (both at
+  the repository root) or `~/.claude/settings.json`, and `default` if none sets one.
+  If this guess is ever wrong, the run's pre-flight gate refuses the session and
+  writes a blocked report, so a wrong mode costs a relaunch and never a run in the
+  wrong mode.
+
+Say which route you took and, for the background route inside Air, which condition
+failed.
+
+### The Air route
+
+Take `--model` and `--effort` from the Handoff command, and the goal line from it as
+well: the `/goal …` argument of the one-step form, or the `goal` fence of the two-step
+form. Split the command with Python's `shlex` rather than by hand, and write the goal
+line to a file in the folder that `air-ide whoami` prints on its `files:` line, so no
+quoting can damage it on the way. Then:
+
+```bash
+air-ide session start --json --model opus --effort high --file 2026-08-27-cache-ttl-plan.goal
+```
+
+Leave `--agent` out. Air refuses `--agent claude` with `TARGET_UNAVAILABLE` and starts
+the default of its New Session button instead, which is the terminal Claude session.
+If `--json` reports a different agent, a refusal such as `MODEL_UNAVAILABLE`, or any
+other exit status than 0, say what it reported and take the background route.
+
+Remote Control cannot be set this way: neither `air-ide session start` nor its
+presets have a flag for it. The session is in Air's own list, so the user does not
+need it to watch the run. Step 6 says how to switch it on.
+
+**The new session does not run until it is opened.** Air registers it at once, but
+starts its process only when the user opens it in the Agent Sessions view. The first
+line of the report says so.
+
+Step 7 does not apply to this route. The session in Air shows its own progress, and a
+Monitor in this session is what got in the user's way.
+
+### The background route
+
 Insert `--bg`, `--name <basename>` and `--settings '{"worktree":{"bgIsolation":"none"}}'`
 directly after `claude`, and run the result from the repository root — the plan path
 in the condition is relative to it; a `cd` form takes care of its own directory, and
@@ -151,10 +226,21 @@ appears within seconds of launch; if it is not there yet, say so rather than wai
 
 ## 6. Report
 
-A few lines: the plan and the `status` you launched from, and whether this was a start
-or a resume; the id; `claude attach <id>`, `claude logs <id>`, `claude stop <id>`; the
-claude.ai URL if it was there. Then what the user needs to know about the
-process that is now running:
+A few lines: the plan and the `status` you launched from, whether this was a start
+or a resume, and the route. Then, by route:
+
+- **Air route** — first, that the session starts only once the user opens it in the
+  Agent Sessions view, where it is titled `/goal Execute the plan at …`. Then the local
+  session id `session start` printed. Then that Remote Control is off unless it is on
+  for all sessions in `/config`, and that `/remote-control <basename>` typed in the
+  session turns it on. It runs in Air, not in this session, so closing this session
+  stops nothing. When the run is over the session stays in the list, idle, until the
+  user closes or archives it there.
+- **Background route** — the id; `claude attach <id>`, `claude logs <id>`,
+  `claude stop <id>`; the claude.ai URL if it was there.
+
+Then what the user needs to know about the process that is now running. The first
+bullet holds on both routes, the others on the background route:
 
 - It is guarded by `/goal`: inside it, `/goal` shows status and `/goal clear` stops the
   run early. Its pre-flight gate runs in the first turn; a `.BLOCKED.md` appearing
@@ -170,6 +256,8 @@ process that is now running:
   what `claude attach` and Remote Control show.
 
 ## 7. Keep the checklist
+
+On the background route only. On the Air route the report is the last step.
 
 Right after the report, before the watch starts, build this session's task list —
 TaskCreate, or TodoWrite in a session that has that instead — from the plan file as it

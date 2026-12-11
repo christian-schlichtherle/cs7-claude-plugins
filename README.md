@@ -17,7 +17,7 @@ The plan file is the only interface between the phases, which is why the skill p
 | Command | Purpose |
 |---|---|
 | `/pdca:plan [model] [effort] [rounds] <goal or plan path>` | Plan interactively, then hand off to an autonomous run |
-| `/pdca:execute [plan path]` | Launch or resume that run as a detached background session with Remote Control |
+| `/pdca:execute [plan path]` | Launch or resume that run as a detached background session with Remote Control, or as an Air session inside JetBrains Air |
 | `/pdca:review [model] [effort] [rounds] <path…> [reader statement]` | Review any file or directory cold, by a fresh process in the reader's position, until it agrees or the budget is spent |
 
 **Skills:**
@@ -25,7 +25,7 @@ The plan file is the only interface between the phases, which is why the skill p
 | Skill | Trigger | Capabilities |
 |---|---|---|
 | `plan` | "plan before implementing", "write a plan I can run later", "too big for one session", "hand this off", "PDCA" | Verified-context planning, adversarial review by the executing model, `/goal` condition construction, resumable plan files |
-| `execute` | "execute the plan", "launch the plan", "resume the run", "relaunch after the blocked report" | Status-aware launch of the plan's own Handoff command as a fresh `claude --bg` process, double-launch guard, attach/logs/stop handles, a live checklist of the run |
+| `execute` | "execute the plan", "launch the plan", "resume the run", "relaunch after the blocked report" | Status-aware launch of the plan's own Handoff command as a fresh `claude --bg` process, or as an Air session inside JetBrains Air, double-launch guard, attach/logs/stop handles, a live checklist of the run |
 | `review` | "review this cold", "have a fresh model review it", "adversarial review", "what would a reader who cannot ask me trip over" | The adversarial loop on any deliverable: a cold `claude -p` reviewer in plan mode, a prompt template filled from a lens, a round budget, a machine-readable closing line |
 
 - Before handoff, the plan is reviewed by a fresh `claude -p` at phase 2's model and effort — it sees the plan and the repo and nothing else — looping until both models agree or the round budget runs out, and a plan the executor vetoed is never handed off

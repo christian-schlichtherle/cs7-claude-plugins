@@ -711,10 +711,11 @@ artifact this step exists to prevent.
    launch.
 
 5. **Offer to launch the execution session.** If the user accepts, follow the
-   `execute` skill — `${CLAUDE_PLUGIN_ROOT}/skills/execute/SKILL.md`: it starts the
-   Handoff command as a new background process with
-   `claude --bg`, reports the id and the Remote Control URL, and then keeps a
-   checklist of the run in this session. Nothing in this
+   `execute` skill — `${CLAUDE_PLUGIN_ROOT}/skills/execute/SKILL.md`. Inside
+   JetBrains Air it starts the Handoff command as a new Air session, which the user
+   opens in the Agent Sessions view. Everywhere else it starts it as a new background
+   process with `claude --bg`, reports the id and the Remote Control URL, and then
+   keeps a checklist of the run in this session. Nothing in this
    session can set the goal, so a launch is always a new process — the `execute` skill
    says why. If declined, say that `/pdca:execute <path>` does the same thing later,
    and that the command itself sits in the plan to copy. Either way, explain briefly
@@ -822,8 +823,9 @@ conversation history, no context from phase 1. That is the point.
 
 `/pdca:execute <path>` runs this command for the user — the `execute` skill owns how —
 adding `--bg` so the process is detached and `--name` so `claude agents` shows which
-plan is running. The command is written for a human as well, so it stays copyable
-exactly as it stands.
+plan is running. Inside JetBrains Air it starts an Air session with the same model,
+effort and goal instead. The command is written for a human as well, so it stays
+copyable exactly as it stands.
 
 ```bash
 claude --model opus --effort high --permission-mode auto --remote-control 2026-08-27-cache-ttl-plan '/goal <condition>'
@@ -841,7 +843,10 @@ claude --model opus --effort high --permission-mode auto --remote-control 2026-0
   session name and starts the session with no prompt at all. The flag is not a
   pre-flight check — a launch without it does the same work, only unwatched — so what
   makes "always" true is that the Handoff command carries it and `/pdca:execute` runs
-  the Handoff command. It does need a claude.ai login rather than an API key; step 4
+  the Handoff command. The one exception is a launch into an Air session, which has
+  no way to pass the flag. That session is in Air's own list, which makes it
+  watchable without Remote Control, and `/remote-control` typed there turns it on.
+  It does need a claude.ai login rather than an API key; step 4
   probes that. And it changes nothing about the permission mode: Remote Control lets a
   human answer a prompt from a phone, but it does not put one there, so the mode
   stays `auto`.

@@ -100,7 +100,15 @@ runs, the session you launched from keeps a checklist of the plan's tasks — th
 pre-flight gate, each task, the Closeout — ticked as the run ticks the plan's boxes,
 and says when the run finishes or blocks; the execution session keeps the same list for
 whoever attaches or follows over Remote Control. Closing the launching session ends
-only its view, never the run. The command
+only its view, never the run.
+
+Inside JetBrains Air, `/pdca:execute` starts the run as an Air session instead, with
+the same model, effort and goal. It appears in the Agent Sessions view, where you can
+switch to it like to any other session, and it starts once you open it there. This
+route needs the plan's permission mode to be your default mode and the work to live
+in the project Air has open, and it falls back to the background process otherwise.
+Remote Control is off in an Air session unless you enable it for all sessions;
+`/remote-control` in the session turns it on. The command
 stays in the plan for a human to run by hand in the work repository's directory, where
 the terminal then has to stay open. Either way the execution phase begins with a
 pre-flight check. Before it changes anything,

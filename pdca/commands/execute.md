@@ -1,6 +1,6 @@
 ---
 argument-hint: "[plan path]"
-description: Launch or resume a plan's execution phase as a fresh background claude session — the plan's own Handoff command under /goal, with Remote Control — report how to reach it, and keep a checklist of its progress.
+description: Launch or resume a plan's execution phase as a fresh claude session — the plan's own Handoff command under /goal — as an Air session inside JetBrains Air, otherwise in the background with Remote Control and a checklist of its progress.
 ---
 
 # PDCA Execute
@@ -11,7 +11,7 @@ Start — or resume — the **execution phase** of a plan file written by `/pdca
 It is the single source of truth for this command:
 how the plan is found, what each `status` means for a launch, how the Handoff command
 is taken from the plan and checked before it runs, and why the launch is always a new
-background process rather than work done here. Read it before doing anything; this
+process rather than work done here. Read it before doing anything; this
 file deliberately does not restate it, so that there is only one place for it to be
 wrong.
 
