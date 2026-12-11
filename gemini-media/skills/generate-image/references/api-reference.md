@@ -119,6 +119,11 @@ For multi-turn, include the full conversation history with alternating user/mode
 
 White in the mask marks the area to change; in tests the rest of the image stayed as it was, and the model drew inside the mask even when the prompt names something elsewhere. The result has the base image's size. Session history replays both parts with their `image_metadata`.
 
+**Layer decomposition and dense perception (NB 3, `v1beta`).** Neither has a request field or `task` value: one input image and a prompt select them (Google documents them only for the Interactions API; on `generateContent` they work the same, checked 2026-12-11).
+- *Layers:* a prompt like "Decompose this image into N separate full-canvas registered layers, keeping every element at its EXACT original pixel coordinates and scale…" returns `toolCall`/`toolResponse` parts, then one image part per layer in z-order: layer 0 is the background with the subjects removed and filled in (`image/jpeg`), layers 1 to N are RGBA `image/png` with one subject each, all at the input's size. Naming the layers in the prompt makes the model split exactly those.
+- *Depth:* a prompt that defines a rainbow ramp from black (0 m) to white (infinity) returns one `image/jpeg` depth map. `generateContent` has no way to request PNG (`imageConfig` rejects `mimeType`, `outputMimeType` and `imageOutputOptions`, and `background: opaque` still returns JPEG), so the colours are approximate. Google's Interactions API can return PNG via `response_format.mime_type`.
+- Surface normals and instance segmentation work the same way with other prompts; the script does not offer them.
+
 The former `personGeneration` and `imageOutputOptions` (output MIME type, JPEG quality) fields are rejected with HTTP 400 ("Cannot find field").
 
 **Aspect Ratios:**

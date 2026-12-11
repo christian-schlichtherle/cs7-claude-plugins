@@ -1,6 +1,6 @@
 {
   "name": "gemini-media",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Image and video generation with the Nano Banana and Gemini Omni models from Google Gemini.",
   "author": {
     "name": "Christian Schlichtherle"

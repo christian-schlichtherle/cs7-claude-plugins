@@ -98,6 +98,23 @@ VIDEO_MIME_MAP = {
 }
 EXT_FOR_MIME = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 VALID_BACKGROUNDS = {"auto", "transparent", "opaque"}
+
+# Layer decomposition and depth maps (Nano Banana 3) have no request field: the prompt
+# selects them. These are Google's documented prompts (2026-12); the user's --prompt is
+# appended to steer them, e.g. by naming the layers.
+LAYERS_PROMPT = (
+    "Decompose this image into separate full-canvas registered layers, keeping every element "
+    "at its EXACT original pixel coordinates and scale. Layer 0 is the background with all "
+    "foreground subjects removed and the gaps filled in. Each further layer holds one "
+    "foreground subject on a transparent background. Do not re-center, enlarge, or crop any layer."
+)
+DEPTH_PROMPT = (
+    "Produce a metric depth map of this image using a continuous rainbow gradient: black at 0m, "
+    "dark red at 0.38m, red at 0.80m, orange at 1.28m, yellow at 1.83m, yellow-green at 2.47m, "
+    "green at 3.23m, aquamarine at 4.14m, cyan at 5.28m, sky blue at 6.73m, blue at 8.71m, "
+    "violet at 11.6m, magenta at 16.5m, pink at 27.4m, pale pink at 50m, and white at infinity. "
+    "Blend depth smoothly without original colors, textures, or shadows."
+)
 MAX_INLINE_VIDEO_BYTES = 20 * 1024 * 1024
 
 def detect_mime(filepath):
@@ -220,11 +237,12 @@ API_BASE = "https://generativelanguage.googleapis.com/v1/models"
 API_BASE_BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
-def api_call(model, body, api_key):
+def api_call(model, body, api_key, beta=False):
     """POST to Gemini generateContent endpoint. Returns parsed JSON response."""
     image_config = body.get("generationConfig", {}).get("imageConfig", {})
     beta = (
-        image_config.get("imageSize") == "8K"
+        beta
+        or image_config.get("imageSize") == "8K"
         or "background" in image_config
         or "task" in image_config
         or any("image_metadata" in part for turn in body.get("contents", []) for part in turn.get("parts", []))
@@ -478,8 +496,8 @@ def _find_image_data(parts, mime_type=None):
 
 def cmd_generate(args):
     """Generate or edit an image via the Gemini API."""
-    if not args.prompt and not args.upscale:
-        log_error("--prompt is required (only --upscale works without one)")
+    if not args.prompt and not (args.upscale or args.layers or args.depth_map):
+        log_error("--prompt is required (only --upscale, --layers and --depth-map work without one)")
         sys.exit(11)
 
     api_key = load_api_key()
@@ -495,7 +513,11 @@ def cmd_generate(args):
     aspect_ratio = args.aspect_ratio or session_config.get("aspectRatio", "")
     resolution = args.resolution or session_config.get("resolution", "")
     resolution = RESOLUTION_ALIASES.get(resolution, resolution)
+    layers = args.layers
+    depth_map = args.depth_map
     thinking_level = args.thinking_level or "none"
+    if (layers or depth_map) and thinking_level == "none":
+        thinking_level = "high"  # Google's samples use high for both
     grounding = args.grounding
     seed = args.seed
     temperature = args.temperature
@@ -538,6 +560,22 @@ def cmd_generate(args):
             log_error(f"Input image not found: {img}")
             sys.exit(11)
 
+    if layers and depth_map:
+        log_error("Use either --layers or --depth-map, not both")
+        sys.exit(11)
+
+    if (layers or depth_map) and (upscale or svg_layers or mask or mask_box or background):
+        log_error("--layers and --depth-map cannot be combined with --upscale, --svg-layers, --mask, --mask-box or --background")
+        sys.exit(11)
+
+    if (layers or depth_map) and len(input_images) != 1:
+        log_error(f"--{'layers' if layers else 'depth-map'} needs exactly one --input-image")
+        sys.exit(11)
+
+    if (layers or depth_map) and session_file:
+        log_error(f"--{'layers' if layers else 'depth-map'} cannot be used with --session-file: its output is not an edit to continue")
+        sys.exit(11)
+
     if upscale and len(input_images) != 1:
         log_error("--upscale needs exactly one --input-image")
         sys.exit(11)
@@ -571,7 +609,9 @@ def cmd_generate(args):
 
     Path(output_dir).mkdir(parents=True, exist_ok=True)
 
-    stem = slugify(args.prompt or f"{Path(input_images[0]).stem} upscaled")[:-len(".png")]
+    suffix = "layers" if layers else "depth" if depth_map else "upscaled"
+    named_after_input = layers or depth_map or not args.prompt
+    stem = slugify(f"{Path(input_images[0]).stem} {suffix}" if named_after_input else args.prompt)[:-len(".png")]
 
     if box:
         size = image_size(input_images[0])
@@ -596,7 +636,9 @@ def cmd_generate(args):
     for vid in input_videos:
         log_info(f"Adding video: {vid}")
         user_parts.append(encode_video(vid))
-    if args.prompt:
+    if layers or depth_map:
+        user_parts.append({"text": (LAYERS_PROMPT if layers else DEPTH_PROMPT) + (f" {args.prompt}" if args.prompt else "")})
+    elif args.prompt:
         user_parts.append({"text": args.prompt})
     for img in input_images:
         log_info(f"Encoding image: {img}")
@@ -651,7 +693,7 @@ def cmd_generate(args):
     # --- API call ---
 
     log_info(f"Calling {model}...")
-    response = api_call(model, body, api_key)
+    response = api_call(model, body, api_key, beta=layers or depth_map)
 
     # --- Parse response ---
 
@@ -670,13 +712,27 @@ def cmd_generate(args):
             log_info(f"Model said: {text_response}")
         sys.exit(30)
 
-    # Decode and save image
+    # Decode and save image(s). Layer decomposition returns one image per layer, in
+    # z-order from the background up; every other mode returns one final image.
+    if layers:
+        layer_images = [
+            inline for part in model_parts if not part.get("thought")
+            for inline in [part.get("inlineData") or part.get("inline_data")]
+            if inline and (inline.get("mimeType") or inline.get("mime_type") or "").startswith("image/")
+        ]
+    else:
+        layer_images = [image_data]
+    layer_paths = []
+    for i, data in enumerate(layer_images):
+        mime = data.get("mimeType") or data.get("mime_type") or "image/png"
+        name = (f"{stem}-layer-{i}" if layers else stem) + EXT_FOR_MIME.get(mime, ".png")
+        path = str(Path(output_dir) / name)
+        Path(path).write_bytes(base64.b64decode(data.get("data")))
+        log_success(f"{f'Layer {i}' if layers else 'Image'} saved: {path}")
+        layer_paths.append(path)
+    image_path = layer_paths[0]
+    filename = Path(image_path).name
     img_mime = image_data.get("mimeType") or image_data.get("mime_type") or "image/png"
-    filename = stem + EXT_FOR_MIME.get(img_mime, ".png")
-    image_path = str(Path(output_dir) / filename)
-
-    Path(image_path).write_bytes(base64.b64decode(image_data.get("data")))
-    log_success(f"Image saved: {image_path}")
 
     svg_path = None
     if svg_layers:
@@ -748,6 +804,7 @@ def cmd_generate(args):
         "status": "success",
         "image_path": image_path,
         "svg_path": svg_path,
+        "layer_paths": layer_paths if layers else None,
         "text_response": text_response,
         "model": model,
         "session_file": session_file if session_file else None,
@@ -780,6 +837,12 @@ def build_parser():
                      help="Mask image for the one --input-image: white = area to change, black = keep; Nano Banana 3 only")
     gen.add_argument("--mask-box", dest="mask_box", default="",
                      help="Rectangular mask X0,Y0,X1,Y1 as fractions (0-1) of the input image; Nano Banana 3 only")
+    gen.add_argument("--layers", action="store_true",
+                     help="Split the one --input-image into 3-6 full-canvas layers (background first); "
+                          "--prompt can name them; Nano Banana 3 only")
+    gen.add_argument("--depth-map", dest="depth_map", action="store_true",
+                     help="Make a metric depth map of the one --input-image (black = 0 m, white = infinity); "
+                          "Nano Banana 3 only")
     gen.add_argument("--thinking-level", dest="thinking_level", default="none",
                      choices=["none", "minimal", "medium", "high"],
                      help="Thinking level (none = model default)")

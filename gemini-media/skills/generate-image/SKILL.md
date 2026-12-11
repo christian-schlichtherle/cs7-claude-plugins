@@ -15,7 +15,7 @@ version: 0.2.0
 
 # Generate Image
 
-Wrap the Gemini image generation REST API to produce, edit, and iteratively refine images via a Python script (stdlib only, no pip dependencies). Support text-to-image generation, image editing with reference images, video-to-image, multi-turn conversational editing, Google Search grounding, thinking-level selection, transparent backgrounds, layered SVG output, upscaling and mask editing. All output is saved to `./generated-images/` and auto-opened on macOS. Images come back as JPEG from the Gemini 3 models (PNG from the legacy 2.5 model, and from NB 3 with a transparent background); the format cannot be requested otherwise.
+Wrap the Gemini image generation REST API to produce, edit, and iteratively refine images via a Python script (stdlib only, no pip dependencies). Support text-to-image generation, image editing with reference images, video-to-image, multi-turn conversational editing, Google Search grounding, thinking-level selection, transparent backgrounds, layered SVG output, upscaling, mask editing, layer decomposition and depth maps. All output is saved to `./generated-images/` and auto-opened on macOS. Images come back as JPEG from the Gemini 3 models (PNG from the legacy 2.5 model, and from NB 3 with a transparent background); the format cannot be requested otherwise.
 
 ## Prerequisites
 
@@ -84,6 +84,10 @@ Add `--model` only when the user picked a non-default model. Add `--aspect-ratio
 **Upscaling and mask editing (NB 3 only).** The same rule applies: add `--model gemini-nano-banana-3` and say why.
 - *Upscale* ("upscale", "make it bigger", "increase the resolution", "enhance to 4K"): pass `--upscale`, exactly one `--input-image` and `--resolution` `2K`, `4K` or `8K`; `--prompt` is optional. The output keeps the input's aspect ratio.
 - *Mask edit* ("change only the hat", "edit just this area", "leave everything else untouched"): pass exactly one `--input-image` plus either `--mask PATH` (the user's mask: same size as the image, white = change, black = keep) or `--mask-box X0,Y0,X1,Y1` (a rectangle in fractions of the image, 0,0 = top left). For `--mask-box`, look at the image first and place the box over the area that should change, with some margin. The mask is enforced strictly: the model draws only inside it, even when the prompt asks for something elsewhere (a test asking for sunglasses with a box over the chest put them on the chest), so a misplaced box gives a wrong result rather than an error. The generated mask is saved next to the result as `<name>-mask.png`.
+
+**Layers and depth maps (NB 3 only).** Same rule: add `--model gemini-nano-banana-3` and say why. Both take exactly one `--input-image`, refuse `--session-file` (their output is not an edit to continue), and think at `high` unless `--thinking-level` says otherwise.
+- *Layers* ("split into layers", "separate the subject from the background", "cut out every object", "layers for After Effects or Photoshop"): pass `--layers`. The script saves 3 to 6 full-canvas images as `<name>-layer-0.jpg` (the background, with the subjects removed and the gaps filled in) and `-layer-1.png` onward (one subject each, transparent around it, at its original position), listed in z-order in `layer_paths`. Look at the image first and name the layers in `--prompt`, e.g. `--prompt "Layers: the fox, the tree on the right, the grass in front."`; the model then splits exactly those (tested). The model may return a different number of layers than asked. Layers are raster PNGs, not vectors (that is `--svg-layers`).
+- *Depth map* ("depth map", "how far away", "depth for 3D or parallax"): pass `--depth-map`. The result encodes distance as a rainbow scale: black 0 m, red about 0.8 m, yellow 1.8 m, green 3.2 m, cyan 5.3 m, blue 8.7 m, magenta 16.5 m, pale pink 50 m, white infinity. `--prompt` can add instructions, e.g. "Treat glass as opaque." It comes back as JPEG, so the colours, and the distances read from them, are approximate; it suits visual use, not measurement.
 
 ### 6. Report the Result
 
@@ -211,7 +215,7 @@ On exit codes 22 and 23, retry the same command once before reporting failure.
 ### `generate_image.py generate`
 
 Core API caller. Flags:
-- `--prompt` — generation or editing prompt (required except with `--upscale`)
+- `--prompt` — generation or editing prompt (required except with `--upscale`, `--layers` and `--depth-map`)
 - `--model` — model ID (default: the session's model, else `gemini-nano-banana-2.1`)
 - `--aspect-ratio` — aspect ratio (optional; session or API default when omitted)
 - `--resolution` — image size: `512`, `1K`, `2K`, `4K`, `8K` (optional; session or API default when omitted; `512px` is accepted as `512`)
@@ -222,6 +226,8 @@ Core API caller. Flags:
 - `--upscale` — upscale the one `--input-image` to `--resolution` (`2K`, `4K`, `8K`); `--prompt` optional; NB 3 only
 - `--mask PATH` — mask for the one `--input-image` (white = change, black = keep); NB 3 only
 - `--mask-box X0,Y0,X1,Y1` — rectangular mask in fractions (0-1) of the input image, written as `<name>-mask.png`; NB 3 only
+- `--layers` — split the one `--input-image` into 3-6 full-canvas layers, background first (JSON field `layer_paths`); `--prompt` names the layers; NB 3 only
+- `--depth-map` — metric depth map of the one `--input-image` (black = 0 m, white = infinity); NB 3 only
 - `--seed N` — seed for deterministic generation
 - `--temperature F` — creativity control (0.0-2.0)
 - `--input-image PATH` — input image file (repeatable, max 14)
