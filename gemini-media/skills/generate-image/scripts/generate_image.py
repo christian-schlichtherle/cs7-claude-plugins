@@ -15,8 +15,10 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -119,6 +121,58 @@ def encode_image(filepath):
     return {"inline_data": {"mime_type": mime, "data": data}}
 
 
+def image_size(filepath):
+    """Return (width, height) of a PNG or JPEG file, or None for other formats."""
+    data = Path(filepath).read_bytes()
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return struct.unpack(">II", data[16:24])
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            marker = data[i + 1]
+            if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7 or marker == 0xFF:
+                i += 1 if marker == 0xFF else 2
+                continue
+            length = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                h, w = struct.unpack(">HH", data[i + 5:i + 9])
+                return w, h
+            i += 2 + length
+    return None
+
+
+def write_box_mask(path, width, height, box):
+    """Write a binary grayscale PNG mask: white inside box (pixel coords), black elsewhere."""
+    x0, y0, x1, y1 = box
+    row_in = b"\x00" + b"\x00" * x0 + b"\xff" * (x1 - x0) + b"\x00" * (width - x1)
+    row_out = b"\x00" + b"\x00" * width
+    raw = b"".join(row_in if y0 <= y < y1 else row_out for y in range(height))
+
+    def chunk(tag, body):
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+
+    Path(path).write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def parse_mask_box(value):
+    """Parse 'X0,Y0,X1,Y1' fractions of the image size (0-1). Returns a tuple or None."""
+    try:
+        box = tuple(float(v) for v in value.split(","))
+    except ValueError:
+        return None
+    if len(box) != 4 or not (0 <= box[0] < box[2] <= 1 and 0 <= box[1] < box[3] <= 1):
+        return None
+    return box
+
+
 def encode_video(source):
     """Return a Gemini part for a video: a YouTube/HTTP URL or a local file sent inline."""
     if re.match(r"https?://", source):
@@ -159,8 +213,9 @@ RESOLUTION_ALIASES = {"512px": "512", "0.5K": "512", "1k": "1K", "2k": "2K", "4k
 DEFAULT_MODEL = "gemini-nano-banana-2.1"
 
 API_BASE = "https://generativelanguage.googleapis.com/v1/models"
-# 8K output, imageConfig.background and imageConfig.task (all Nano Banana 3 only) exist
-# only on the v1beta API; v1 rejects them as unknown fields. 8K also needs a client
+# 8K output, imageConfig.background, imageConfig.task and image_metadata on parts (mask
+# editing), all Nano Banana 3 only, exist only on the v1beta API; v1 rejects them as
+# unknown fields. 8K also needs a client
 # timeout of 300 s or more, and SVG layering runs several tool steps.
 API_BASE_BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -168,7 +223,12 @@ API_BASE_BETA = "https://generativelanguage.googleapis.com/v1beta/models"
 def api_call(model, body, api_key):
     """POST to Gemini generateContent endpoint. Returns parsed JSON response."""
     image_config = body.get("generationConfig", {}).get("imageConfig", {})
-    beta = image_config.get("imageSize") == "8K" or "background" in image_config or "task" in image_config
+    beta = (
+        image_config.get("imageSize") == "8K"
+        or "background" in image_config
+        or "task" in image_config
+        or any("image_metadata" in part for turn in body.get("contents", []) for part in turn.get("parts", []))
+    )
     url = f"{API_BASE_BETA if beta else API_BASE}/{model}:generateContent"
     payload = json.dumps(body).encode("utf-8")
     req = Request(url, data=payload, method="POST", headers={
@@ -233,6 +293,8 @@ def resolve_refs(contents):
                 if Path(ref_path).is_file():
                     data = base64.b64encode(Path(ref_path).read_bytes()).decode("ascii")
                     new_part = {"inline_data": {"mime_type": ref_mime, "data": data}}
+                    if ref.get("image_metadata"):
+                        new_part["image_metadata"] = ref["image_metadata"]
                     if part.get("thoughtSignature"):
                         new_part["thoughtSignature"] = part["thoughtSignature"]
                     new_parts.append(new_part)
@@ -416,8 +478,8 @@ def _find_image_data(parts, mime_type=None):
 
 def cmd_generate(args):
     """Generate or edit an image via the Gemini API."""
-    if not args.prompt:
-        log_error("--prompt is required")
+    if not args.prompt and not args.upscale:
+        log_error("--prompt is required (only --upscale works without one)")
         sys.exit(11)
 
     api_key = load_api_key()
@@ -442,6 +504,9 @@ def cmd_generate(args):
     output_dir = args.output_dir
     background = args.background
     svg_layers = args.svg_layers
+    upscale = args.upscale
+    mask = args.mask or ""
+    mask_box = args.mask_box or ""
 
     # --- Validate ---
 
@@ -473,7 +538,51 @@ def cmd_generate(args):
             log_error(f"Input image not found: {img}")
             sys.exit(11)
 
+    if upscale and len(input_images) != 1:
+        log_error("--upscale needs exactly one --input-image")
+        sys.exit(11)
+
+    if upscale and (svg_layers or mask or mask_box):
+        log_error("--upscale cannot be combined with --svg-layers, --mask or --mask-box")
+        sys.exit(11)
+
+    if svg_layers and (mask or mask_box):
+        log_error("--svg-layers cannot be combined with --mask or --mask-box")
+        sys.exit(11)
+
+    if mask and mask_box:
+        log_error("Use either --mask or --mask-box, not both")
+        sys.exit(11)
+
+    if (mask or mask_box) and len(input_images) != 1:
+        log_error("Mask editing needs exactly one --input-image: the image to edit")
+        sys.exit(11)
+
+    if mask and not Path(mask).is_file():
+        log_error(f"Mask image not found: {mask}")
+        sys.exit(11)
+
+    box = None
+    if mask_box:
+        box = parse_mask_box(mask_box)
+        if box is None:
+            log_error(f"Invalid --mask-box: {mask_box} (want X0,Y0,X1,Y1 as fractions 0-1, X0<X1, Y0<Y1)")
+            sys.exit(11)
+
     Path(output_dir).mkdir(parents=True, exist_ok=True)
+
+    stem = slugify(args.prompt or f"{Path(input_images[0]).stem} upscaled")[:-len(".png")]
+
+    if box:
+        size = image_size(input_images[0])
+        if not size:
+            log_error("--mask-box needs a PNG or JPEG input image; pass a ready mask with --mask instead")
+            sys.exit(11)
+        w, h = size
+        pixels = (round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h))
+        mask = str(Path(output_dir) / f"{stem}-mask.png")
+        write_box_mask(mask, w, h, pixels)
+        log_info(f"Mask written: {mask} (white = area to change)")
 
     # --- Build contents array ---
 
@@ -487,10 +596,19 @@ def cmd_generate(args):
     for vid in input_videos:
         log_info(f"Adding video: {vid}")
         user_parts.append(encode_video(vid))
-    user_parts.append({"text": args.prompt})
+    if args.prompt:
+        user_parts.append({"text": args.prompt})
     for img in input_images:
         log_info(f"Encoding image: {img}")
-        user_parts.append(encode_image(img))
+        image_part = encode_image(img)
+        if mask:
+            image_part["image_metadata"] = {"reference_type": "BASE_IMAGE"}
+        user_parts.append(image_part)
+    if mask:
+        log_info(f"Encoding mask: {mask}")
+        mask_part = encode_image(mask)
+        mask_part["image_metadata"] = {"reference_type": "MASK"}
+        user_parts.append(mask_part)
 
     contents.append({"role": "user", "parts": user_parts})
 
@@ -507,6 +625,8 @@ def cmd_generate(args):
         image_config["background"] = background
     if svg_layers:
         image_config["task"] = "SVG_LAYERING"
+    if upscale:
+        image_config["task"] = "UPSCALE"
     if image_config:
         gen_config["imageConfig"] = image_config
 
@@ -552,7 +672,7 @@ def cmd_generate(args):
 
     # Decode and save image
     img_mime = image_data.get("mimeType") or image_data.get("mime_type") or "image/png"
-    filename = slugify(args.prompt)[:-len(".png")] + EXT_FOR_MIME.get(img_mime, ".png")
+    filename = stem + EXT_FOR_MIME.get(img_mime, ".png")
     image_path = str(Path(output_dir) / filename)
 
     Path(image_path).write_bytes(base64.b64decode(image_data.get("data")))
@@ -587,9 +707,18 @@ def cmd_generate(args):
         user_session_parts = [
             {"file_data": {"file_uri": v}} for v in input_videos if re.match(r"https?://", v)
         ]
-        user_session_parts.append({"text": args.prompt})
+        if args.prompt:
+            user_session_parts.append({"text": args.prompt})
         for img in input_images:
-            user_session_parts.append({"inline_data_ref": {"path": img, "mime_type": detect_mime(img)}})
+            ref = {"path": img, "mime_type": detect_mime(img)}
+            if mask:
+                ref["image_metadata"] = {"reference_type": "BASE_IMAGE"}
+            user_session_parts.append({"inline_data_ref": ref})
+        if mask:
+            user_session_parts.append({"inline_data_ref": {
+                "path": mask, "mime_type": detect_mime(mask),
+                "image_metadata": {"reference_type": "MASK"},
+            }})
         _append_turn(session, "user", user_session_parts)
 
         # Model turn: mirror the non-thought parts, keeping each thought
@@ -636,7 +765,7 @@ def build_parser():
 
     # --- generate ---
     gen = subparsers.add_parser("generate", help="Generate or edit an image")
-    gen.add_argument("--prompt", required=True, help="Generation or editing prompt")
+    gen.add_argument("--prompt", default="", help="Generation or editing prompt (optional with --upscale)")
     gen.add_argument("--model", default="",
                      help=f"Model ID (default: the session's model, else {DEFAULT_MODEL})")
     gen.add_argument("--aspect-ratio", dest="aspect_ratio", default="", help="Aspect ratio")
@@ -645,6 +774,12 @@ def build_parser():
                      help="Background: transparent (PNG with alpha), opaque or auto; Nano Banana 3 only")
     gen.add_argument("--svg-layers", dest="svg_layers", action="store_true",
                      help="Also save a layered SVG next to the flattened image; Nano Banana 3 only")
+    gen.add_argument("--upscale", action="store_true",
+                     help="Upscale the one --input-image to --resolution (2K, 4K or 8K); Nano Banana 3 only")
+    gen.add_argument("--mask", default="",
+                     help="Mask image for the one --input-image: white = area to change, black = keep; Nano Banana 3 only")
+    gen.add_argument("--mask-box", dest="mask_box", default="",
+                     help="Rectangular mask X0,Y0,X1,Y1 as fractions (0-1) of the input image; Nano Banana 3 only")
     gen.add_argument("--thinking-level", dest="thinking_level", default="none",
                      choices=["none", "minimal", "medium", "high"],
                      help="Thinking level (none = model default)")

@@ -15,7 +15,7 @@ version: 0.2.0
 
 # Generate Image
 
-Wrap the Gemini image generation REST API to produce, edit, and iteratively refine images via a Python script (stdlib only, no pip dependencies). Support text-to-image generation, image editing with reference images, video-to-image, multi-turn conversational editing, Google Search grounding, thinking-level selection, transparent backgrounds and layered SVG output. All output is saved to `./generated-images/` and auto-opened on macOS. Images come back as JPEG from the Gemini 3 models (PNG from the legacy 2.5 model, and from NB 3 with a transparent background); the format cannot be requested otherwise.
+Wrap the Gemini image generation REST API to produce, edit, and iteratively refine images via a Python script (stdlib only, no pip dependencies). Support text-to-image generation, image editing with reference images, video-to-image, multi-turn conversational editing, Google Search grounding, thinking-level selection, transparent backgrounds, layered SVG output, upscaling and mask editing. All output is saved to `./generated-images/` and auto-opened on macOS. Images come back as JPEG from the Gemini 3 models (PNG from the legacy 2.5 model, and from NB 3 with a transparent background); the format cannot be requested otherwise.
 
 ## Prerequisites
 
@@ -80,6 +80,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/generate-image/scripts/generate_image.py" 
 Add `--model` only when the user picked a non-default model. Add `--aspect-ratio "RATIO"` and/or `--resolution "RES"` only if the user explicitly requested them. Add `--grounding` if grounding was decided.
 
 **Transparent background and SVG layers (NB 3 only).** When the user wants a cut-out, sticker, logo or icon "with a transparent background", "no background" or "as a PNG with alpha", add `--background transparent`; the result is a PNG with an alpha channel. When the user wants an SVG, layers, a layered file or an image to edit layer by layer in a design tool, add `--svg-layers`; the script saves a layered `.svg` next to a flattened PNG preview. Both need `--model gemini-nano-banana-3`: add it even though the user did not name a model, and say that NB 3 is used because only it has this feature (paid tier only). Other models reject both flags with HTTP 400. The SVG's layers are named groups of embedded raster images, not vector paths, so it is large (about 10 MB at 1K) and will not scale like a hand-drawn vector; say so if the user expects true vectors.
+
+**Upscaling and mask editing (NB 3 only).** The same rule applies: add `--model gemini-nano-banana-3` and say why.
+- *Upscale* ("upscale", "make it bigger", "increase the resolution", "enhance to 4K"): pass `--upscale`, exactly one `--input-image` and `--resolution` `2K`, `4K` or `8K`; `--prompt` is optional. The output keeps the input's aspect ratio.
+- *Mask edit* ("change only the hat", "edit just this area", "leave everything else untouched"): pass exactly one `--input-image` plus either `--mask PATH` (the user's mask: same size as the image, white = change, black = keep) or `--mask-box X0,Y0,X1,Y1` (a rectangle in fractions of the image, 0,0 = top left). For `--mask-box`, look at the image first and place the box over the area that should change, with some margin. The mask is enforced strictly: the model draws only inside it, even when the prompt asks for something elsewhere (a test asking for sunglasses with a box over the chest put them on the chest), so a misplaced box gives a wrong result rather than an error. The generated mask is saved next to the result as `<name>-mask.png`.
 
 ### 6. Report the Result
 
@@ -207,7 +211,7 @@ On exit codes 22 and 23, retry the same command once before reporting failure.
 ### `generate_image.py generate`
 
 Core API caller. Flags:
-- `--prompt` (required) — generation or editing prompt
+- `--prompt` — generation or editing prompt (required except with `--upscale`)
 - `--model` — model ID (default: the session's model, else `gemini-nano-banana-2.1`)
 - `--aspect-ratio` — aspect ratio (optional; session or API default when omitted)
 - `--resolution` — image size: `512`, `1K`, `2K`, `4K`, `8K` (optional; session or API default when omitted; `512px` is accepted as `512`)
@@ -215,6 +219,9 @@ Core API caller. Flags:
 - `--grounding` — enable Google Search + Image Search grounding
 - `--background` — `transparent` (PNG with alpha), `opaque` or `auto`; NB 3 only
 - `--svg-layers` — also save a layered SVG next to the flattened image (JSON field `svg_path`); NB 3 only
+- `--upscale` — upscale the one `--input-image` to `--resolution` (`2K`, `4K`, `8K`); `--prompt` optional; NB 3 only
+- `--mask PATH` — mask for the one `--input-image` (white = change, black = keep); NB 3 only
+- `--mask-box X0,Y0,X1,Y1` — rectangular mask in fractions (0-1) of the input image, written as `<name>-mask.png`; NB 3 only
 - `--seed N` — seed for deterministic generation
 - `--temperature F` — creativity control (0.0-2.0)
 - `--input-image PATH` — input image file (repeatable, max 14)
