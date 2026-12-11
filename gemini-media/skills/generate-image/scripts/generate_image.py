@@ -99,9 +99,10 @@ VIDEO_MIME_MAP = {
 EXT_FOR_MIME = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 VALID_BACKGROUNDS = {"auto", "transparent", "opaque"}
 
-# Layer decomposition and depth maps (Nano Banana 3) have no request field: the prompt
-# selects them. These are Google's documented prompts (2026-12); the user's --prompt is
-# appended to steer them, e.g. by naming the layers.
+# Layer decomposition and dense perception (depth, surface normals, segmentation) on
+# Nano Banana 3 have no request field: the prompt selects them. These are Google's
+# documented prompts (2026-12); the user's --prompt is appended to steer them, e.g. by
+# naming the layers.
 LAYERS_PROMPT = (
     "Decompose this image into separate full-canvas registered layers, keeping every element "
     "at its EXACT original pixel coordinates and scale. Layer 0 is the background with all "
@@ -115,6 +116,26 @@ DEPTH_PROMPT = (
     "violet at 11.6m, magenta at 16.5m, pink at 27.4m, pale pink at 50m, and white at infinity. "
     "Blend depth smoothly without original colors, textures, or shadows."
 )
+NORMALS_PROMPT = (
+    "Produce a camera-space 3D surface normal map aligned 1:1 with every pixel of this image. "
+    "Encode each unit normal (nx, ny, nz), with +x right, +y up and +z toward the viewer, as "
+    "R = (1 - nx)/2 * 255, G = (1 + ny)/2 * 255, B = (1 + nz)/2 * 255, so that surfaces facing "
+    "the camera are light blue (128,128,255), surfaces facing up are light green (128,255,128) "
+    "and surfaces facing down are purple (128,0,128). Blend smoothly without original colors, "
+    "textures, or shadows."
+)
+SEGMENT_PROMPT = (
+    "Segment {target} in a distinct solid color, the other pixels will be solid black. "
+    "No gradients, no borders, just solid colors."
+)
+
+# Perception mode -> (command-line flag, output name suffix)
+PERCEPTION_MODES = {
+    "layers": ("--layers", "layers"),
+    "depth": ("--depth-map", "depth"),
+    "normals": ("--normal-map", "normals"),
+    "segment": ("--segment", "segments"),
+}
 MAX_INLINE_VIDEO_BYTES = 20 * 1024 * 1024
 
 def detect_mime(filepath):
@@ -496,8 +517,15 @@ def _find_image_data(parts, mime_type=None):
 
 def cmd_generate(args):
     """Generate or edit an image via the Gemini API."""
-    if not args.prompt and not (args.upscale or args.layers or args.depth_map):
-        log_error("--prompt is required (only --upscale, --layers and --depth-map work without one)")
+    chosen = [mode for mode, on in (("layers", args.layers), ("depth", args.depth_map),
+                                    ("normals", args.normal_map), ("segment", args.segment)) if on]
+    if len(chosen) > 1:
+        log_error(f"Use only one of {', '.join(PERCEPTION_MODES[m][0] for m in chosen)}")
+        sys.exit(11)
+    perception = chosen[0] if chosen else None
+
+    if not args.prompt and not (args.upscale or perception):
+        log_error("--prompt is required (only --upscale, --layers, --depth-map, --normal-map and --segment work without one)")
         sys.exit(11)
 
     api_key = load_api_key()
@@ -513,11 +541,10 @@ def cmd_generate(args):
     aspect_ratio = args.aspect_ratio or session_config.get("aspectRatio", "")
     resolution = args.resolution or session_config.get("resolution", "")
     resolution = RESOLUTION_ALIASES.get(resolution, resolution)
-    layers = args.layers
-    depth_map = args.depth_map
+    layers = perception == "layers"
     thinking_level = args.thinking_level or "none"
-    if (layers or depth_map) and thinking_level == "none":
-        thinking_level = "high"  # Google's samples use high for both
+    if perception and thinking_level == "none":
+        thinking_level = "high"  # Google's samples use high for all of these
     grounding = args.grounding
     seed = args.seed
     temperature = args.temperature
@@ -560,21 +587,17 @@ def cmd_generate(args):
             log_error(f"Input image not found: {img}")
             sys.exit(11)
 
-    if layers and depth_map:
-        log_error("Use either --layers or --depth-map, not both")
-        sys.exit(11)
-
-    if (layers or depth_map) and (upscale or svg_layers or mask or mask_box or background):
-        log_error("--layers and --depth-map cannot be combined with --upscale, --svg-layers, --mask, --mask-box or --background")
-        sys.exit(11)
-
-    if (layers or depth_map) and len(input_images) != 1:
-        log_error(f"--{'layers' if layers else 'depth-map'} needs exactly one --input-image")
-        sys.exit(11)
-
-    if (layers or depth_map) and session_file:
-        log_error(f"--{'layers' if layers else 'depth-map'} cannot be used with --session-file: its output is not an edit to continue")
-        sys.exit(11)
+    if perception:
+        flag = PERCEPTION_MODES[perception][0]
+        if upscale or svg_layers or mask or mask_box or background:
+            log_error(f"{flag} cannot be combined with --upscale, --svg-layers, --mask, --mask-box or --background")
+            sys.exit(11)
+        if len(input_images) != 1:
+            log_error(f"{flag} needs exactly one --input-image")
+            sys.exit(11)
+        if session_file:
+            log_error(f"{flag} cannot be used with --session-file: its output is not an edit to continue")
+            sys.exit(11)
 
     if upscale and len(input_images) != 1:
         log_error("--upscale needs exactly one --input-image")
@@ -609,9 +632,14 @@ def cmd_generate(args):
 
     Path(output_dir).mkdir(parents=True, exist_ok=True)
 
-    suffix = "layers" if layers else "depth" if depth_map else "upscaled"
-    named_after_input = layers or depth_map or not args.prompt
-    stem = slugify(f"{Path(input_images[0]).stem} {suffix}" if named_after_input else args.prompt)[:-len(".png")]
+    suffix = PERCEPTION_MODES[perception][1] if perception else "upscaled"
+    if perception or not args.prompt:
+        # Name after the input image; add the suffix after slugify's 50-character cut so a
+        # long input name cannot truncate it away.
+        base, ts = slugify(Path(input_images[0]).stem)[:-len(".png")].rsplit("-", 1)
+        stem = f"{base or 'image'}-{suffix}-{ts}"
+    else:
+        stem = slugify(args.prompt)[:-len(".png")]
 
     if box:
         size = image_size(input_images[0])
@@ -636,8 +664,14 @@ def cmd_generate(args):
     for vid in input_videos:
         log_info(f"Adding video: {vid}")
         user_parts.append(encode_video(vid))
-    if layers or depth_map:
-        user_parts.append({"text": (LAYERS_PROMPT if layers else DEPTH_PROMPT) + (f" {args.prompt}" if args.prompt else "")})
+    if perception:
+        base_prompt = {
+            "layers": LAYERS_PROMPT,
+            "depth": DEPTH_PROMPT,
+            "normals": NORMALS_PROMPT,
+            "segment": SEGMENT_PROMPT.format(target=args.segment),
+        }[perception]
+        user_parts.append({"text": base_prompt + (f" {args.prompt}" if args.prompt else "")})
     elif args.prompt:
         user_parts.append({"text": args.prompt})
     for img in input_images:
@@ -693,7 +727,7 @@ def cmd_generate(args):
     # --- API call ---
 
     log_info(f"Calling {model}...")
-    response = api_call(model, body, api_key, beta=layers or depth_map)
+    response = api_call(model, body, api_key, beta=bool(perception))
 
     # --- Parse response ---
 
@@ -843,6 +877,11 @@ def build_parser():
     gen.add_argument("--depth-map", dest="depth_map", action="store_true",
                      help="Make a metric depth map of the one --input-image (black = 0 m, white = infinity); "
                           "Nano Banana 3 only")
+    gen.add_argument("--normal-map", dest="normal_map", action="store_true",
+                     help="Make a camera-space surface normal map of the one --input-image; Nano Banana 3 only")
+    gen.add_argument("--segment", default="", metavar="TARGET",
+                     help='Color each instance of TARGET (e.g. "each corn kernel") in the one --input-image '
+                          "a distinct solid color on black; Nano Banana 3 only")
     gen.add_argument("--thinking-level", dest="thinking_level", default="none",
                      choices=["none", "minimal", "medium", "high"],
                      help="Thinking level (none = model default)")

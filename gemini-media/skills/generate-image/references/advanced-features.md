@@ -225,7 +225,7 @@ Each turn builds on the previous, maintaining visual consistency.
 - Transparent backgrounds (`--background transparent`, returns PNG with alpha) and layered SVG (`--svg-layers`), both NB 3 only and both sent to `v1beta`
 - Upscaling (`--upscale`) and hard-mask editing (`--mask`, `--mask-box`), both NB 3 only and sent to `v1beta`
 - Layer decomposition (`--layers`) and depth maps (`--depth-map`): prompt-driven, no request field; the script sends Google's documented prompts to `v1beta`
-- Also offers object segmentation and surface-normal maps by prompt; the script does not expose these yet
+- Surface-normal maps (`--normal-map`) and instance segmentation (`--segment TARGET`), prompt-driven the same way
 
 ### gemini-nano-banana-2.1 (default, Nano Banana 2.1)
 - GA since 2026-10-06; stays the default here because, unlike NB 3, it has a free tier. No shutdown date announced
